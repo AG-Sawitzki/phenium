@@ -54,6 +54,8 @@ from phenium.utils import (
     pixelate,
     process_roi,
     relative,
+    rename_cluster,
+    rename_obs,
     run_leiden,
     scale_coords,
     transform_image,
@@ -177,6 +179,14 @@ class IMG:
         x = coords["x"]
         y = coords["y"]
         self._roi = self.zrr["0"][self.selection, y[0]:y[1], x[0]:x[1]]
+
+    @roi.deleter
+    def roi(self):
+        try:
+            del self._roi_adj
+            del self._roi
+        except AttributeError:
+            del self._roi
 
     @property
     def all_biomarkers(self):
@@ -912,6 +922,7 @@ class Phenium:
         "scaling_factor",
         "seed",
         "sub_adata",
+        "unique_extension"
     ]
     def __init__(
         self,
@@ -1044,6 +1055,14 @@ class Phenium:
     @IHC_section.setter
     def IHC_section(self, IHC_section):
         self._IHC_section = IHC_section
+
+    @property
+    def unique_extension(self):
+        try:
+            return f"_{self.output_dir.stem}_{self.SRT_section}"
+        except AttributeError:
+            print('No `SRT_section` defined yet. Unique_extension not as unique yet.')
+            return f"_{self.output_dir.stem}"
 
     def filter_for_section(
         self,
@@ -1287,49 +1306,62 @@ class Phenium:
         self.counts = counts.tocsr()
         gc.collect()
 
-    def _anndata(self, make_unique=False):
+    def load_anndata(self, adata=None, make_unique=False):
         """
         Only here because loading the spatialdata obj didn't work.
         Hence, construction by hand.
         """
-        self._load_counts()
-        genes = pl.read_parquet(self.decon_dir / 'gene-metadata.parquet')
-        cells = pl.read_parquet(self.decon_dir / 'cell-metadata.parquet')
+        if adata is not None:
+            if isinstance(adata, (PurePath, str)):
+                if Path(adata).suffix == 'h5ad':
+                    adata = ad.read_h5ad(adata)
+                else:
+                    raise NameError('Unknown file type. Not `h5ad`.')
+            elif isinstance(adata, ad.AnnData):
+                adata = adata
+            else:
+                raise TypeError(f'Unknown type `{type(adata)}`')
 
-        spatial = cells[
-            ['centroid_x', 'centroid_y'] # , 'centroid_z']
-        ].to_numpy()
-        spatial_scaled = spatial * self.XMI.pxsize[0]
-
-        obs = cells[['original_cell_id', 'cell']]
-        obs_names = cells['original_cell_id']
-        obsm = {'spatial' : spatial_scaled}
-
-        var = genes[['gene', 'total_count', 'expected_assigned_count']]
-        var_names = genes['gene']
-        X = self.counts.tocsr()
-
-        adata = ad.AnnData(
-            X=X,
-            obs=obs.to_pandas(),
-            var=var.to_pandas(),
-            obsm=obsm,
-        )
-
-        if make_unique:
-            adata.obs_names = obs_names.to_pandas() + self.output_dir.stem
+            return adata
         else:
-            adata.obs_names = obs_names.to_pandas()
+            self._load_counts()
+            genes = pl.read_parquet(self.decon_dir / 'gene-metadata.parquet')
+            cells = pl.read_parquet(self.decon_dir / 'cell-metadata.parquet')
 
-        adata.var_names = var_names.to_pandas()
+            spatial = cells[
+                ['centroid_x', 'centroid_y'] # , 'centroid_z']
+            ].to_numpy()
+            spatial_scaled = spatial * self.XMI.pxsize[0]
 
-        gc.collect()
+            obs = cells[['cell', 'volume', 'surface_area', 'scale']]
+            obs_names = cells['original_cell_id']
+            obsm = {'spatial' : spatial_scaled}
 
-        adata.write_h5ad(
-            self.decon_dir / 'adata.h5ad'
-        )
+            var = genes[['total_count', 'expected_assigned_count']]
+            var_names = genes['gene']
+            X = self.counts.tocsr()
 
-        return adata
+            adata = ad.AnnData(
+                X=X,
+                obs=obs.to_pandas(),
+                var=var.to_pandas(),
+                obsm=obsm,
+            )
+
+            if make_unique:
+                adata.obs_names = obs_names.to_pandas() + self.unique_extension
+            else:
+                adata.obs_names = obs_names.to_pandas()
+
+            adata.var_names = var_names.to_pandas()
+
+            gc.collect()
+
+            adata.write_h5ad(
+                self.decon_dir / 'adata.h5ad'
+            )
+
+            return adata
 
     def cluster(
         self,
@@ -1339,8 +1371,7 @@ class Phenium:
         save=True,
         return_copy=False,
     ):
-        if adata == None:
-            adata = self._anndata()
+        adata = self.load_anndata(adata)
 
         if (not gpu) and (adata.__sizeof__() > 1):
             print('AnnData object is very large. Setting `gpu` to `True`.')
@@ -1390,17 +1421,6 @@ class Phenium:
         else:
             self.sub_adata = sub_adata
 
-    def rename_cluster(
-        self,
-        cluster_celltype: list | dict
-    ):
-        if isinstance(cluster_celltype, list):
-            old_names = self.adata.obs['leiden']
-            cluster_celltype = dict(zip(old_names, cluster_celltype))
-        self.adata.obs["named_cluster"] = (
-            self.adata.obs["leiden"].map(cluster_celltype).astype("category")
-        )
-
     def assign_celltype(
         self,
         cluster_celltype: dict | None,
@@ -1408,7 +1428,9 @@ class Phenium:
         gdf = load_plgns(self.decon_dir / "cell-polygon-layers.geojson.gz")
 
         if cluster_celltype is not None:
-            self.rename_cluster(cluster_celltype)
+            self.adata = rename_cluster(self.adata, cluster_celltype)
+            if self.unique_extension is not None:
+                self.adata = rename_obs(self.adata, self.unique_extension)
             oci_leiden_dict = self.adata.obs.named_cluster.to_dict()       
         else:
             oci_leiden_dict = self.adata.obs.leiden()
@@ -1450,7 +1472,7 @@ class Phenium:
             raise TypeError(
                 f"`biomarkers` is not `dict`, but {type(biomarkers)}"
             )
-        gdf = self.assign_celltype(cluster_celltype_dict, None)
+        gdf = self.assign_celltype(cluster_celltype_dict)
         gdf = pixelate(gdf, self.IST.pxsize)
         if celltype_prot_dict is None:
             celltype_prot_dict = dict(
@@ -1488,6 +1510,9 @@ class Phenium:
                     ]
                 else:
                     raise TypeError('content of celltype_prot_dict is wrong type: ', type(prots))
+
+                select = np.isin(range(img.shape[0]), channels)
+                slennahc = np.arange(img.shape[0])[~select]
                 fltr = (
                     (gdf.layer == layer).to_numpy() & 
                     (gdf.celltype == str(celltype)).to_numpy()
@@ -1501,6 +1526,8 @@ class Phenium:
                     rr, cc = polygon(vrtcs[:,1], vrtcs[:,0])
                     for channel in channels:
                         new_img[layer, channel, rr, cc] = img[channel, rr, cc]
+                    for lennahc in slennahc:
+                        new_img[layer, lennahc, rr, cc] = img[lennahc, rr, cc]
                     pbar.update(1)
         if verbose:
             pbar.close()

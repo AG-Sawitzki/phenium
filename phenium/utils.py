@@ -14,7 +14,7 @@ import numpy as np
 import ovrlpy
 import polars as pl
 import polars.selectors as cs
-import rapid_singlecell as rsc
+import rapids_singlecell as rsc
 import scanpy as sc
 import tifffile
 from cellpose.utils import outlines_list
@@ -960,3 +960,30 @@ def apply_factor(img1, img2):
     np.divide(img1, fctrs, out=img1, where=True, dtype=np.float32)
     img1 = img1.astype(np.uint32)
     return img1
+
+
+def rename_obs(adata, suffix):
+    obs_names = adata.obs_names.copy().to_series()
+    if suffix in obs_names[0]:
+        adata.obs_names = obs_names.apply(lambda x: x.dorp(suffix))
+    else:
+        print(f'`suffix`: {suffix} is not in all `adata.obs_names`.')
+
+    return adata
+
+
+def rename_cluster(adata, cluster_celltype_dict):
+    adata_ = adata.copy()
+    if isinstance(cluster_celltype_dict, list):
+        old_names = adata_.obs["leiden"]
+        cluster_celltype_dict = dict(zip(old_names, cluster_celltype_dict))
+    adata_.obs["named_cluster"] = (
+        adata_.obs["leiden"].map(cluster_celltype_dict).astype("category")
+    )
+    return adata_
+
+
+def get_section_from_anndata(adata1, adata2):
+    obs_names2 =adata2.obs_names.copy()
+    sub_section = adata1[obs_names2]
+    return sub_section 

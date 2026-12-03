@@ -92,8 +92,10 @@ if __name__ == '__main__':
     )
 
     for section in ana.XMI.sections:
-        ana.prepare(section, 0, skip_affine=True, verbose=True)
+        ana.prepare(section, 0, skip_affine=True, verbose=False)
         ana.run_proseg()
-        ana._anndata(make_unique=True)
+        ana.load_anndata(make_unique=True)
+        del ana.XMI.roi
+        del ana.IHC.roi
         gc.collect()
         _ = empty_cache()

@@ -18,9 +18,9 @@ from phenium.utils import pixelate
 
 xenium_dir = "/data/cephfs-2/unmirrored/projects/sawitzki-phenium/data/20260827__133139__20260827_ITCAIM_lung-spleen_run4/output-XETG00410__0065619__non_infected_lung__20260827__133207"
 pheno_img = "/data/cephfs-2/unmirrored/projects/sawitzki-phenium/data/20260902_ITCAIM_Phenium_Slide8/Scan1/20260902_ITCAIM_Phenium_Slide8_Scan1.er.qptiff"
-output_dir = "/data/cephfs-1/scratch/projects/sawitzki-phenium/Phenium-XOA-prior"
+output_dir = "/data/cephfs-1/scratch/projects/sawitzki-phenium/Phenium-HPC-Test/run4_indepth_analysis" # "/data/cephfs-1/scratch/projects/sawitzki-phenium/Phenium-XOA-prior"
 config_path = "/data/cephfs-2/unmirrored/projects/sawitzki-phenium/phenium/config.toml"
-prior_type = "XOA"
+prior_type = ""
 channels = ("DAPI", "CD44", "Vimentin")
 exclude = [
     "CD69",
@@ -120,10 +120,10 @@ fig, ax = plot.scatter_doublets(stuff, fig, ax, doublets)
 fig.savefig(ana.output_dir / "plots/proseg_L0_on_DAPI_wDoublets.pdf")
 
 cluster_celltype_dict = {
-    "0": "endothel",
+    "0": "epithel",
     "1": "immune cell",
-    "2": "immune cell",
-    '3': 'epithel',
+    "2": "epithel",
+    "3": "endothel",
     "4": "epithel",
     "5": "epithel",
 }
