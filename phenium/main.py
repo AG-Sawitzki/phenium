@@ -922,7 +922,6 @@ class Phenium:
         "scaling_factor",
         "seed",
         "sub_adata",
-        "unique_extension"
     ]
     def __init__(
         self,
