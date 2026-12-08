@@ -58,9 +58,10 @@ def load_plgns(path):
 def save_anndata(
     adata: ad.AnnData,
     prefix: str,
-    output_dir: PurePath,
+    output_dir: str | PurePath,
     pval_max: float = 0.01
 ):
+    output_dir = Path(output_dir)
 
     ad_dir = output_dir / f"{prefix}_anndata"
     ad_dir.mkdir(parents=False, exist_ok=True)

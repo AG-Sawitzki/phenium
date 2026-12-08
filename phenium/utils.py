@@ -962,13 +962,17 @@ def apply_factor(img1, img2):
     return img1
 
 
+def remove_suffix(string, suffix):
+    if string.endswith(suffix):
+        return string.replace(suffix, '')
+    else:
+        return string
+
+
 def rename_obs(adata, suffix):
     obs_names = adata.obs_names.copy().to_series()
-    if suffix in obs_names[0]:
-        adata.obs_names = obs_names.apply(lambda x: x.dorp(suffix))
-    else:
-        print(f'`suffix`: {suffix} is not in all `adata.obs_names`.')
-
+    func = partial(remove_suffix, suffix=suffix)
+    adata.obs_names = obs_names.apply(func)
     return adata
 
 

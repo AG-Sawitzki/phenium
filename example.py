@@ -227,7 +227,6 @@ np.divide(
 np.nan_to_num(fctrs, copy=False, nan=1)
 np.divide(new_img, fctrs, out=new_img, where=True)
 
-
 tifffile.imwrite(
     ana.output_dir / "decon_img_IHC_wfctrs.tif",
     new_img[:, channels, low:high, low:high],

@@ -1312,12 +1312,13 @@ class Phenium:
         """
         if adata is not None:
             if isinstance(adata, (PurePath, str)):
-                if Path(adata).suffix == 'h5ad':
+                if Path(adata).suffix == '.h5ad':
                     adata = ad.read_h5ad(adata)
                 else:
                     raise NameError('Unknown file type. Not `h5ad`.')
+                    # is this the right ErrorType??
             elif isinstance(adata, ad.AnnData):
-                adata = adata
+                adata = adata # i know...
             else:
                 raise TypeError(f'Unknown type `{type(adata)}`')
 
@@ -1483,7 +1484,7 @@ class Phenium:
                     ],
                 )
             )
-        new_img = np.zeros(
+        decon_img = np.zeros(
             (
                 self.layers,
                 len(biomarkers),
@@ -1509,6 +1510,12 @@ class Phenium:
                     ]
                 else:
                     raise TypeError('content of celltype_prot_dict is wrong type: ', type(prots))
+                
+                if len(channels) < len(prots):
+                    print(
+                        'Some channels in `cellty_prot_dict` are in `exclude`.'
+                        'Continueing.'
+                    )
 
                 select = np.isin(range(img.shape[0]), channels)
                 slennahc = np.arange(img.shape[0])[~select]
@@ -1519,21 +1526,24 @@ class Phenium:
                 sub_gdf = gdf[fltr]
                 # bnds = sub_gdf.bounds.astype(int)
                 coords = sub_gdf.get_coordinates().astype(int)
-                for loc in sub_gdf.index:
+                for loc in coords.index:
                     # minx, miny, maxx, maxy = bnds.loc[loc]
-                    vrtcs = coords.loc[loc].to_numpy()
+                    try:
+                        vrtcs = coords.loc[loc].to_numpy()
+                    except KeyError:
+                        print(f'{loc} is not in coords-index but is in sub_gdf...')
                     rr, cc = polygon(vrtcs[:,1], vrtcs[:,0])
                     for channel in channels:
-                        new_img[layer, channel, rr, cc] = img[channel, rr, cc]
+                        decon_img[layer, channel, rr, cc] = img[channel, rr, cc]
                     for lennahc in slennahc:
-                        new_img[layer, lennahc, rr, cc] = img[lennahc, rr, cc]
+                        decon_img[layer, lennahc, rr, cc] = img[lennahc, rr, cc]
                     pbar.update(1)
         if verbose:
             pbar.close()
 
         # adjust for layer-frequency
-        new_img = apply_factor(new_img, img)
+        decon_img = apply_factor(decon_img, img)
 
         gc.collect()
 
-        return new_img
+        return decon_img
