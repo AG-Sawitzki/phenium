@@ -2,6 +2,7 @@ import math
 import os
 import xml.etree.ElementTree as ET
 from functools import partial
+from itertools import product
 from multiprocessing import cpu_count
 from pathlib import Path, PurePath
 from typing import overload
@@ -951,32 +952,97 @@ def factor(img1, img2):
     return fctrs
 
 
-def apply_factor(img1, img2):
+def apply_factor(img1, img2, tile_size: None | tuple[int, int] | int = None):
     """
-    Find and apply the factor found with `factor().` 
-
+    Apply the factor found with `factor().` 
     """
-    fctrs = factor(img1.sum(axis=0), img2)
-    np.divide(img1, fctrs, out=img1, where=True, dtype=np.float32)
+    if tile_size is not None:
+        grid, y_size, x_size = make_grid(tile_size, img1.shape[~1:])
+        for chunk, (y_c, x_c) in enumerate(grid):
+            print('Chunk: ', chunk)
+            img1_chunk = img1[..., y_c + y_size, x_c + x_size]
+            img2_chunk = img2[..., y_c + y_size, x_c + x_size]
+            fctrs = factor(
+                img1_chunk.sum(axis=0),
+                img2_chunk,
+            )
+            img1[..., y_c + y_size, x_c + x_size] = np.divide(
+                img1_chunk,
+                fctrs,
+                where=True,
+                dtype=np.float32
+            )
+    else:
+        fctrs = factor(img1.sum(axis=0), img2)
+        np.divide(img1, fctrs, out=img1, where=True, dtype=np.float32)
+    
     img1 = img1.astype(np.uint32)
     return img1
 
 
-def remove_suffix(string, suffix):
-    if string.endswith(suffix):
-        return string.replace(suffix, '')
+def remove_suffix(string1, string2):
+    """
+    Remove `suffix` from `string`.
+
+    Parameters
+    ----------
+        string1 : str
+            String to process.
+        string2 : str
+            Srting to remove.
+
+    Returns
+    -------
+        out : str
+            `string` without `suffix`.
+    """
+    if string2 in string1:
+        return string1.replace(string2, '')
     else:
-        return string
+        return string1
 
 
 def rename_obs(adata, suffix):
+    """
+    Remove the suffix from all `obs_names` in `adata`.
+
+    Parameters
+    ----------
+        adata : ad.AnnData
+            Adata with `obs_names` to rename.
+        suffix : str
+            String to remove.
+
+    Returns
+    -------
+        out : ad.AnnData
+            Adata wit new `obs_names`.
+    """
     obs_names = adata.obs_names.copy().to_series()
-    func = partial(remove_suffix, suffix=suffix)
+    func = partial(remove_suffix, string2=suffix)
     adata.obs_names = obs_names.apply(func)
     return adata
 
 
-def rename_cluster(adata, cluster_celltype_dict):
+def rename_cluster(
+    adata: ad.AnnData,
+    cluster_celltype_dict: dict
+)-> ad.AnnData:
+    """
+    Rename the clusters of an AnnData object.
+
+    Parameters
+    ----------
+        adata : ad.AnnData
+            Adata to be renamed.
+        cluster_celltype_dict : dict
+            Dictionary of `<old_name> : <new_name>`
+    
+    Returns
+    -------
+        out : ad.AnnData
+            Adata with new names.
+    """
     adata_ = adata.copy()
     if isinstance(cluster_celltype_dict, list):
         old_names = adata_.obs["leiden"]
@@ -987,7 +1053,58 @@ def rename_cluster(adata, cluster_celltype_dict):
     return adata_
 
 
-def get_section_from_anndata(adata1, adata2):
-    obs_names2 =adata2.obs_names.copy()
-    sub_section = adata1[obs_names2]
+def get_section_from_anndata(
+    adata1: ad.AnnData,
+    adata2: ad.AnnData
+)-> ad.AnnData:
+    """
+    Get the entries from `adata1` that are also in `adata2`.
+
+    Parameters
+    ----------
+        adata1 : ad.AnnData
+            AnnData object to find the sub-adata in.
+        adata2 : ad.AnnData
+            AnnData object providing the obs-names to search for.
+
+    Returns
+    -------
+        out : ad.AnnData
+            AnnData object of `adata1` with obs-names from `adata2`.
+    """
+    ocis = []
+    for oci in adata2.obs_names:
+        if oci in adata1.obs_names:
+            ocis.append(oci)
+    sub_section = adata1[ocis]
     return sub_section 
+
+
+def make_grid(
+    tile_size: tuple[int, int] | int,
+    shape: tuple[int, int]
+)-> tuple[product, int, int]:
+    """
+    Make a 'grid', a list of tuples with pairs of (row, column).
+    
+    Parameters
+    ----------
+        tile_size : tuple[int, int] or int
+            Size of each rectangle in the grid in one dimension.
+            Either separate size for y & x, or one size for both.
+        shape : tuple[int, int]
+            Shape of the array to place the grid on.
+    
+    Returns
+    -------
+        out : tuple[product, int, int]
+            The product is returned (an iterator), and the size of each tile in y, x direction. 
+    """
+    y, x = shape
+    if isinstance(tile_size, tuple):
+        y_size, x_size = tile_size
+    else:
+        y_size = x_size = tile_size
+    x_range = range(0, int(x - math.fmod(x, x_size)), x_size)
+    y_range = range(0, int(y - math.fmod(y, y_size)), y_size)
+    return product(y_range, x_range), y_size, x_size

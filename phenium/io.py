@@ -43,7 +43,7 @@ def load_phenium(file):
     return ana
 
 
-def load_plgns(path):
+def load_plgns(path, exclude_empty=True):
     assert isinstance(path, PurePath | str), "path must be str or PurePath!"
     if isinstance(path, str):
         path = Path(path)
@@ -51,6 +51,14 @@ def load_plgns(path):
         path = path.as_uri().replace('file', 'gzip')
 
     gdf = gpd.read_file(path)
+    
+    fdg = gdf[gdf.geometry.is_empty]
+    len_fdg = len(fdg)
+    if len_fdg > 1:
+        print(f"{len_fdg} empty {type(fdg.geometry.iloc[0])} found in {type(gdf)}.")
+        if exclude_empty:
+            print(f"Excluding empty {type(fdg.geometry.iloc[0])}.")
+            gdf = gdf[~gdf.geometry.is_empty]
 
     return gdf
 

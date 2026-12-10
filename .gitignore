@@ -227,3 +227,7 @@ rebalanced_membership_debug.txt
 
 # other stuff
 ct.jsonc
+
+# some testing
+example.py
+after_hpc_for_hpc.py

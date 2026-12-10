@@ -1,13 +1,14 @@
 import gc
-import math
-import random
 
-# from copy import deepcopy
+# import math
+import random
+from copy import deepcopy
 from functools import partial
-from itertools import (
-    # chain,
-    product,
-)
+
+# from itertools import (
+#     # chain,
+#     # product,
+# )
 from multiprocessing import (
     Pool,
     # cpu_count
@@ -51,6 +52,7 @@ from phenium.utils import (
     find_rois,
     get_biomarkers,
     get_pixel_size,
+    make_grid,
     pixelate,
     process_roi,
     relative,
@@ -447,10 +449,7 @@ class IMG:
         x_size = chunk_size(x, chunks)
         y_size = chunk_size(y, chunks)
 
-        x_range = range(0, int(x - math.fmod(x, x_size)), x_size)
-        y_range = range(0, int(y - math.fmod(y, y_size)), y_size)
-
-        grid = product(y_range, x_range)
+        grid, _, __ = make_grid((y_size, x_size), (y, x))
 
         vrlpy = max(0.05*y, 32)
         vrlpx = max(0.05*x, 32)
@@ -547,20 +546,13 @@ class IMG:
         else:
             raise NotImplementedError("What is this shape?")
 
-        if isinstance(tile_size, tuple):
-            x_size, y_size = tile_size
-        else:
-            x_size = y_size = tile_size
+        grid, y_size, x_size = make_grid(tile_size, (y, x))
 
-        
-        x_range = range(0, int(x - math.fmod(x, x_size)), x_size)
-        y_range = range(0, int(y - math.fmod(y, y_size)), y_size)
-        grid = product(y_range, x_range)
         dense_fmatrix = np.zeros((np.max(masks)+1, len(self.roi_biomarkers)))
         cell_locs = np.zeros((np.max(masks) + 1, 2))
 
         if verbose:
-            pbar = tqdm.tqdm(total=(len(x_range) * len(y_range)))
+            pbar = tqdm.tqdm(total=len(list(deepcopy(grid))))
         for idx, (y_c, x_c) in enumerate(grid):
             if verbose:
                 pbar.set_description('Assigning features to cell in {idx}')
@@ -1210,7 +1202,7 @@ class Phenium:
         ):
             print(
                 'Skipping the registration results in unusable masks.'
-                'Continuing with registration.'    
+                'Proceeding with registration.'    
             )
             skip_affine = False
         if not skip_affine:
@@ -1379,7 +1371,7 @@ class Phenium:
 
         try:
             adata = run_leiden(adata, resolution=resolution, gpu=gpu)
-        except:
+        except: # i know...
             adata = run_leiden(adata, resolution=resolution, gpu=~gpu)
 
         sc.tl.rank_genes_groups(
@@ -1453,6 +1445,7 @@ class Phenium:
         celltype_prot_dict: dict,
         img: np.ndarray | None = None,
         biomarkers: dict | None = None,
+        tile_size: tuple[int, int] | int = 128,
         verbose: bool = False,
     ):
         if img is None:
@@ -1494,11 +1487,14 @@ class Phenium:
 
         gc.collect()
 
+        # fctrs = np.zeros((len(biomarkers),)+img.shape[~1:])
+
         if verbose:
             pbar = tqdm.tqdm(total=len(gdf.index))
         for layer in range(gdf.layer.max()+1):
             for celltype in list(celltype_prot_dict.keys()):
-                pbar.set_description(f'Processing L{layer}:CT{celltype}')
+                if verbose:
+                    pbar.set_description(f"Processing L{layer}:CT{celltype}")
                 prots = celltype_prot_dict[str(celltype)]
                 if isinstance(prots, list):
                     channels = [
@@ -1514,7 +1510,7 @@ class Phenium:
                 if len(channels) < len(prots):
                     print(
                         'Some channels in `cellty_prot_dict` are in `exclude`.'
-                        'Continueing.'
+                        'Proceeding.'
                     )
 
                 select = np.isin(range(img.shape[0]), channels)
@@ -1524,10 +1520,8 @@ class Phenium:
                     (gdf.celltype == str(celltype)).to_numpy()
                 )
                 sub_gdf = gdf[fltr]
-                # bnds = sub_gdf.bounds.astype(int)
-                coords = sub_gdf.get_coordinates().astype(int)
-                for loc in coords.index:
-                    # minx, miny, maxx, maxy = bnds.loc[loc]
+                coords = sub_gdf.geometry.get_coordinates().astype(int)
+                for loc in list(coords.index.unique()):
                     try:
                         vrtcs = coords.loc[loc].to_numpy()
                     except KeyError:
@@ -1535,15 +1529,39 @@ class Phenium:
                     rr, cc = polygon(vrtcs[:,1], vrtcs[:,0])
                     for channel in channels:
                         decon_img[layer, channel, rr, cc] = img[channel, rr, cc]
+                        # fctrs[channel, rr, cc] += 1
                     for lennahc in slennahc:
                         decon_img[layer, lennahc, rr, cc] = img[lennahc, rr, cc]
+                        # fctrs[lennahc, rr, cc] += 1
                     pbar.update(1)
+                gc.collect()
         if verbose:
             pbar.close()
 
-        # adjust for layer-frequency
-        decon_img = apply_factor(decon_img, img)
+        # grid, (y_size, x_size) = make_grid(tile_size, decon_img.shape[~1:])
 
+        # if verbose:
+        #     pbar = tqdm.tqdm(total=len(list(deepcopy(grid))))
+        # for chunk, (y_c, x_c) in enumerate(grid):
+        #     if verbose:
+        #         pbar.set_description(f'Processing Chunk{chunk}')
+        #     decon_img[..., y_c + y_size, x_c + x_size] = np.divide(
+        #         decon_img[..., y_c+y_size, x_c+x_size],
+        #         fctrs[:, y_c+y_size, x_c+x_size],
+        #         where=True,
+        #         dtype=np.float32
+        #     )
+        #     gc.collect()
+        #     if verbose:
+        #         pbar.update(1)
+        # if verbose:
+        #     pbar.close()
+
+        # adjust for layer-frequency
         gc.collect()
+        decon_img = apply_factor(decon_img, img, tile_size=tile_size)
+        print('adjusted')
+        decon_img = decon_img.astype(np.uint32)
+        print('typed')
 
         return decon_img
