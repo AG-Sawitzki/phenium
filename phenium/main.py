@@ -135,7 +135,7 @@ class IMG:
     @property
     def axes(self):
         """
-        At what position in the is a axis located.
+        At what position in the dimensions is a axis located.
         """
         with tifffile.TiffFile(self.path) as tif:
             axes = tif.series[0].axes
@@ -435,16 +435,11 @@ class IMG:
 
         roi = self.roi[channels, :, :].copy()
 
-        if self.roi.ndim == 3:
-            _c, y, x = self.roi.shape
-            channel_axis = 0
-            z_axis = None
-        elif self.roi.ndim == 4:
-            _z, _c, y, x = self.roi.shape
-            channel_axis = 1
-            z_axis = 0
-        else:
-            raise NotImplementedError("What is this shape?")
+        y = self.roi.shape[self.axes['Y']]
+        x = self.roi.shape[self.axes["X"]]
+        channel_axis = self.axes['C']
+        if 'Z' in self.axes:
+            z_axis = self.axes['Z']
 
         x_size = chunk_size(x, chunks)
         y_size = chunk_size(y, chunks)
@@ -539,12 +534,8 @@ class IMG:
 
         masks = masks.astype(int)
 
-        if self.roi.ndim == 3:
-            _c, y, x = self.roi.shape
-        elif self.roi.ndim == 4:
-            _z, _c, y, x = self.roi.shape
-        else:
-            raise NotImplementedError("What is this shape?")
+        y = self.roi.shape[self.axes["Y"]]
+        x = self.roi.shape[self.axes["X"]]
 
         grid, y_size, x_size = make_grid(tile_size, (y, x))
 
@@ -616,10 +607,8 @@ class IMG:
         if masks is None:
             masks = self.masks.copy()
 
-        if masks.ndim == 2:
-            y, x = masks.shape
-        else:
-            _, y, x = masks.shape
+        y = self.roi.shape[self.axes["Y"]]
+        x = self.roi.shape[self.axes["X"]]
 
         data = []
         if verbose:
@@ -1099,7 +1088,10 @@ class Phenium:
         # print(table.head(n=5))
         masks = boundaries_to_mask(
             ptable,
-            self.XMI.roi.shape[self.XMI.axes['Y']:self.XMI.axes['X']+1],
+            (
+                self.XMI.roi.shape[self.XMI.axes['Y']],
+                self.XMI.roi.shape[self.XMI.axes['X']]
+            ),
         )
 
         masks = masks.astype(np.uint32)
@@ -1120,7 +1112,10 @@ class Phenium:
         ptable = pixelate(ftable, self.XMI.pxsize[0])
         masks = boundaries_to_mask(
             ptable,
-            self.XMI.roi.shape[self.XMI.axes['Y']:self.XMI.axes['X']+1],
+            (
+                self.XMI.roi.shape[self.XMI.axes["Y"]],
+                self.XMI.roi.shape[self.XMI.axes["X"]],
+            ),
         )
 
         masks = masks.astype(np.uint32)
@@ -1445,7 +1440,7 @@ class Phenium:
         celltype_prot_dict: dict,
         img: np.ndarray | None = None,
         biomarkers: dict | None = None,
-        tile_size: tuple[int, int] | int = 128,
+        tile_size: tuple[int, int] | int = 156,
         verbose: bool = False,
     ):
         if img is None:
@@ -1477,13 +1472,25 @@ class Phenium:
                     ],
                 )
             )
-        decon_img = np.zeros(
-            (
-                self.layers,
-                len(biomarkers),
+        if img is None:
+            decon_img = np.zeros(
+                (
+                    self.layers,
+                    len(biomarkers),
+                )
+                + (
+                    self.IHC.roi.shape[self.IHC.axes["Y"]],
+                    self.IHC.roi.shape[self.IHC.axes["X"]],
+                )
             )
-            + img.shape[~1:]
-        )
+        else:
+            decon_img = np.zeros(
+                (
+                    self.layers,
+                    len(biomarkers),
+                )
+                + (img.shape[~1:])
+            )
 
         gc.collect()
 
@@ -1513,15 +1520,20 @@ class Phenium:
                         'Proceeding.'
                     )
 
-                select = np.isin(range(img.shape[0]), channels)
-                slennahc = np.arange(img.shape[0])[~select]
+                # if img is None:
+                #     select = np.isin(range(self.IHC.roi.shape[self.axes['C']]), channels)
+                #     slennahc = np.arange(self.IHC.roi.shape[self.axes['C']])[~select]
+                # else:
+                #     select = np.isin(range(img.shape[0]), channels)
+                #     slennahc = np.arange(img.shape[0])[~select]
+
                 fltr = (
                     (gdf.layer == layer).to_numpy() & 
                     (gdf.celltype == str(celltype)).to_numpy()
                 )
                 sub_gdf = gdf[fltr]
                 coords = sub_gdf.geometry.get_coordinates().astype(int)
-                for loc in list(coords.index.unique()):
+                for loc in list(sub_gdf.index):
                     try:
                         vrtcs = coords.loc[loc].to_numpy()
                     except KeyError:
@@ -1530,9 +1542,8 @@ class Phenium:
                     for channel in channels:
                         decon_img[layer, channel, rr, cc] = img[channel, rr, cc]
                         # fctrs[channel, rr, cc] += 1
-                    for lennahc in slennahc:
-                        decon_img[layer, lennahc, rr, cc] = img[lennahc, rr, cc]
-                        # fctrs[lennahc, rr, cc] += 1
+                    # for lennahc in slennahc:
+                    #     decon_img[layer, lennahc, rr, cc] = img[lennahc, rr, cc]
                     pbar.update(1)
                 gc.collect()
         if verbose:
@@ -1559,8 +1570,8 @@ class Phenium:
 
         # adjust for layer-frequency
         gc.collect()
-        decon_img = apply_factor(decon_img, img, tile_size=tile_size)
-        print('adjusted')
+        # decon_img = apply_factor(decon_img, img, tile_size=tile_size)
+        # print('adjusted')
         decon_img = decon_img.astype(np.uint32)
         print('typed')
 
