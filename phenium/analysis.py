@@ -1,5 +1,5 @@
 import ovrlpy
-from shapely import Point, area, intersection
+from shapely import Point, area, centroid, intersection
 
 from phenium.plot import spatial_transcripts, transcripts_vs_z, z_distribution
 from phenium.utils import transcripts_for_ovrlpy
@@ -142,3 +142,25 @@ def doublet_size(gdf):
         lambda x: IoU(x.geometry, x.geometry_right, gdf), axis=1
     )
     return vrlps
+
+
+def rastie(vrlps, IoU):
+    vrlps = vrlps[vrlps['IoU'] >= IoU]
+    return vrlps
+
+
+def area_around_cell(gdf, cid, lyr=None, L=None):
+    geom = gdf[gdf['cell'] == cid].geometry
+    pos = centroid(geom)
+    if lyr is not None:
+        pos = pos[lyr]
+    else:
+        pos = [
+            sum([pos[i].x for i in pos.index]) / len(pos),
+            sum([pos[i].y for i in pos.index]) / len(pos),
+        ]
+    if L is None:
+        L = 500
+    coords = {'x': [max(0, pos[0] - L), min(pos[0] + L, 100)], 'y': [pos[1] - L, pos[1] + L]}
+
+    return coords

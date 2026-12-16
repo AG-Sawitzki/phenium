@@ -1108,3 +1108,6 @@ def make_grid(
     x_range = range(0, int(x - math.fmod(x, x_size)), x_size)
     y_range = range(0, int(y - math.fmod(y, y_size)), y_size)
     return product(y_range, x_range), y_size, x_size
+
+
+# def get_prot_value()
